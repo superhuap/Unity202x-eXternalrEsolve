@@ -31,15 +31,29 @@ inline void AutoInitLog(const char* fmt, ...)
     std::fflush(stderr);
 }
 
-inline bool AutoInit()
+inline bool AutoInitImpl(bool localMode, bool replaceBackend)
 {
-    const std::uint64_t tTotalBegin = AutoInitNowMs();
-    std::vector<std::uint32_t> pids = FindUnityWndClassPids();
-    AutoInitLog("find_unity_wndclass_pids count=%zu", pids.size());
-    if (pids.empty())
+    if (replaceBackend)
     {
-        pids = FindPidsWithModule(L"UnityPlayer.dll");
-        AutoInitLog("fallback_find_pids_with_module(UnityPlayer.dll) count=%zu", pids.size());
+        SetContextBackend(localMode ? CreateLocalContextBackend() : CreateDefaultContextBackend());
+    }
+
+    const std::uint64_t tTotalBegin = AutoInitNowMs();
+    std::vector<std::uint32_t> pids;
+    if (localMode)
+    {
+        pids.push_back(GetCurrentProcessId());
+        AutoInitLog("local_mode current_pid=%u", pids.front());
+    }
+    else
+    {
+        pids = FindUnityWndClassPids();
+        AutoInitLog("find_unity_wndclass_pids count=%zu", pids.size());
+        if (pids.empty())
+        {
+            pids = FindPidsWithModule(L"UnityPlayer.dll");
+            AutoInitLog("fallback_find_pids_with_module(UnityPlayer.dll) count=%zu", pids.size());
+        }
     }
 
     if (pids.empty())
@@ -129,6 +143,20 @@ inline bool AutoInit()
         static_cast<unsigned long long>(AutoInitNowMs() - tTotalBegin));
     ResetContext();
     return false;
+}
+
+/// Uses the currently configured backend. By default this is WinAPI; a backend
+/// installed with SetContextBackend() is preserved.
+inline bool AutoInit()
+{
+    return AutoInitImpl(false, false);
+}
+
+/// Selects a built-in memory access mode and initializes the matching process.
+/// Local mode is restricted to the current process.
+inline bool AutoInit(MemoryAccessMode mode)
+{
+    return AutoInitImpl(mode == MemoryAccessMode::Local, true);
 }
 
 } // namespace er2
